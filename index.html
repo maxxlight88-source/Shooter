@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Monster Survivor - Arena</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #050505; font-family: 'Courier New', Courier, monospace; }
+        canvas { display: block; }
+        
+        #hud {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #00ff00;
+            pointer-events: none;
+            user-select: none;
+        }
+
+        .score-text { font-size: 24px; font-weight: bold; text-shadow: 0 0 10px #00ff00; }
+        
+        #game-over {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            color: white;
+            padding: 30px;
+            border: 2px solid #ff0000;
+            text-align: center;
+            display: none;
+            border-radius: 15px;
+        }
+
+        button {
+            background: #ff0000;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            font-size: 18px;
+            cursor: pointer;
+            margin-top: 15px;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="hud">
+        <div class="score-text">Monsters Killed: <span id="score">0</span></div>
+        <div style="font-size: 12px;">Tahan Klik untuk Menembak</div>
+    </div>
+
+    <div id="game-over">
+        <h1 style="color: #ff0000;">GAME OVER</h1>
+        <p>Kamu dikepung monster!</p>
+        <h2>Skor: <span id="final-score">0</span></h2>
+        <button onclick="restartGame()">Lawan Lagi!</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        const gameOverEl = document.getElementById('game-over');
+        const finalScoreEl = document.getElementById('final-score');
+
+        let score = 0;
+        let animationId;
+        let isGameOver = false;
+        let isMouseDown = false;
+        let spawnRate = 1000; // Monster muncul setiap 1 detik
+
+        // Objek Game
+        class Player {
+            constructor() {
+                this.x = canvas.width / 2;
+                this.y = canvas.height / 2;
+                this.radius = 15;
+                this.color = '#00f2ff';
+            }
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = this.color;
+                ctx.fill();
+                ctx.closePath();
+                ctx.shadowBlur = 0;
+            }
+        }
+
+        class Projectile {
+            constructor(x, y, targetX, targetY) {
+                this.x = x;
+                this.y = y;
+                this.radius = 4;
+                this.color = '#ffff00';
+                this.velocity = this.calculateVelocity(x, y, targetX, targetY);
+            }
+            calculateVelocity(x, y, tx, ty) {
+                const angle = Math.atan2(ty - y, tx - x);
+                return { x: Math.cos(angle) * 8, y: Math.sin(angle) * 8 };
+            }
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+            }
+            update() {
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+            }
+        }
+
+        class Enemy {
+            constructor() {
+                this.radius = Math.random() * (25 - 10) + 10;
+                this.color = `hsl(${Math.random() * 50}, 100%, 50%)`; // Warna kemerahan
+                
+                // Muncul dari luar layar
+                if (Math.random() < 0.5) {
+                    this.x = Math.random() < 0.5 ? 0 - this.radius : canvas.width + this.radius;
+                    this.y = Math.random() * canvas.height;
+                } else {
+                    this.x = Math.random() * canvas.width;
+                    this.y = Math.random() < 0.5 ? 0 - this.radius : canvas.height + this.radius;
+                }
+
+                const angle = Math.atan2(canvas.height / 2 - this.y, canvas.width / 2 - this.x);
+                this.velocity = { x: Math.cos(angle) * 1.5, y: Math.sin(angle) * 1.5 };
+            }
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+            }
+            update() {
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+            }
+        }
+
+        let player = new Player();
+        let projectiles = [];
+        let enemies = [];
+
+        function init() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            player = new Player();
+            projectiles = [];
+            enemies = [];
+            score = 0;
+            isGameOver = false;
+            spawnRate = 1000;
+        }
+
+        function spawnEnemies() {
+            if (isGameOver) return;
+            enemies.push(new Enemy());
+            // Semakin lama monster semakin cepat muncul
+            setTimeout(spawnEnemies, Math.max(300, spawnRate - (score * 2)));
+        }
+
+        function animate() {
+            animationId = requestAnimationFrame(animate);
+            ctx.fillStyle = 'rgba(5, 5, 5, 0.3)'; // Efek trail/bayangan
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            player.draw();
+
+            // Tembak otomatis jika mouse ditekan
+            if (isMouseDown && animationId % 5 === 0) {
+                projectiles.push(new Projectile(player.x, player.y, mouseX, mouseY));
+            }
+
+            projectiles.forEach((projectile, index) => {
+                projectile.update();
+                projectile.draw();
+
+                // Hapus peluru jika keluar layar
+                if (projectile.x < 0 || projectile.x > canvas.width || 
+                    projectile.y < 0 || projectile.y > canvas.height) {
+                    projectiles.splice(index, 1);
+                }
+            });
+
+            enemies.forEach((enemy, index) => {
+                enemy.update();
+                enemy.draw();
+
+                // Cek tabrakan monster dengan player
+                const dist = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+                if (dist - enemy.radius - player.radius < 1) {
+                    cancelAnimationFrame(animationId);
+                    gameOver();
+                }
+
+                // Cek tabrakan peluru dengan monster
+                projectiles.forEach((projectile, pIndex) => {
+                    const pDist = Math.hypot(projectile.x - enemy.x, projectile.y - enemy.y);
+                    if (pDist - enemy.radius - projectile.radius < 1) {
+                        enemies.splice(index, 1);
+                        projectiles.splice(pIndex, 1);
+                        score += 10;
+                        scoreEl.innerText = score;
+                    }
+                });
+            });
+        }
+
+        function gameOver() {
+            isGameOver = true;
+            finalScoreEl.innerText = score;
+            gameOverEl.style.display = 'block';
+        }
+
+        function restartGame() {
+            gameOverEl.style.display = 'none';
+            init();
+            animate();
+            spawnEnemies();
+        }
+
+        let mouseX = 0;
+        let mouseY = 0;
+
+        window.addEventListener('mousedown', (e) => {
+            isMouseDown = true;
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+        });
+        window.addEventListener('mouseup', () => isMouseDown = false);
+        window.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+        });
+
+        // Touch support
+        window.addEventListener('touchstart', (e) => {
+            isMouseDown = true;
+            mouseX = e.touches[0].clientX;
+            mouseY = e.touches[0].clientY;
+        });
+        window.addEventListener('touchend', () => isMouseDown = false);
+        window.addEventListener('touchmove', (e) => {
+            mouseX = e.touches[0].clientX;
+            mouseY = e.touches[0].clientY;
+        });
+
+        init();
+        animate();
+        spawnEnemies();
+    </script>
+</body>
+</html>
